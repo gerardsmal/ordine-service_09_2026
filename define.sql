@@ -69,3 +69,12 @@
        add constraint FK42i2e5hb13snafph33s0w696m 
        foreign key (id_ordine) 
        references ordini;
+
+insert into messaggi_sistema (code, msg) values
+    ('ordine_spedizione_required', 'Seleziona una spedizione prima di confermare.'),
+    ('ordine_modalita_required', 'Seleziona una modalità di pagamento prima di confermare.'),
+    ('ordine_dettagli_required', 'Impossibile confermare un ordine senza righe.'),
+    ('carello_empty_order', 'Il carrello è vuoto.'),
+    ('carello_service_error', 'Errore del servizio carrello.'),
+    ('carello_service_unavailable', 'Servizio carrello non disponibile.')
+on conflict (code) do nothing;

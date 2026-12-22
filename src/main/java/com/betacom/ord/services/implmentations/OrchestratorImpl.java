@@ -1,12 +1,10 @@
 package com.betacom.ord.services.implmentations;
 
-import org.aspectj.bridge.AbortException;
 import org.springframework.stereotype.Service;
 
 import com.betacom.ord.dto.input.LockReq;
 import com.betacom.ord.dto.input.OrdiniReq;
 import com.betacom.ord.enums.StatoCarello;
-import com.betacom.ord.exceptions.AcademyException;
 import com.betacom.ord.rest.CarelloClient;
 import com.betacom.ord.services.interfaces.IOrchestratorServices;
 import com.betacom.ord.services.interfaces.IOrdineServices;
@@ -23,102 +21,67 @@ public class OrchestratorImpl implements IOrchestratorServices{
 	private final IOrdineServices ordineS;
 
 	@Override
-	public void create(Integer utenteID,OrdiniReq req) throws Exception {
-		log.debug("create {}", req);
-		LockReq lR = new LockReq();
-
-		ordineS.existOrdineInCorso(utenteID);  //ordine already open 
-		log.debug("ordine non esiste... continuo"); //in questo caso non devo fare compensation
-
+	public void create(Integer utenteID, OrdiniReq req) throws Exception {
+		ordineS.existOrdineInCorso(utenteID);
+		statoCarello(utenteID, "set");
 		try {
-			lR.setOper("set");
-			lR.setStato(StatoCarello.IN_ELABORAZIONE);  // change carello status
-			carelloCli.setStatus(lR, utenteID);
-			log.debug("set status carello... continuo");
-			
-			ordineS.create(utenteID, req);
-			
-		} catch (Exception e) {
-			
-			/*
-			 * restore status no remove details 
-			 */
-			log.debug("Compensation....{}", e.getMessage());
-			lR.setDetailsDelete(false); 
-			carelloCli.unlock(lR, utenteID);
-			throw new AcademyException(e.getMessage());
+			ordineS.create(utenteID, carelloCli.list());
+		} catch (Exception originale) {
+			try {
+				sbloccaCarello(utenteID, false);
+			} catch (Exception compensazione) {
+				if (originale != compensazione) {
+					originale.addSuppressed(compensazione);
+				}
+			}
+			throw originale;
 		}
-		
 	}
 
 	@Override
 	public void assignSpedizione(Integer utenteID, OrdiniReq req) throws Exception {
-		log.debug("assignSpedizione {} / {}", utenteID, req);
-		LockReq lR = new LockReq();
-		
-		lR.setOper("cntrl");
-		lR.setStato(StatoCarello.IN_ELABORAZIONE);  // control carello status		
-		carelloCli.setStatus(lR, utenteID);		
-		
+		statoCarello(utenteID, "cntrl");
 		ordineS.assignSpedizione(utenteID, req);
 	}
 
 	@Override
 	public void assignModalitaPagamento(Integer utenteID, OrdiniReq req) throws Exception {
-		log.debug("assignModalitaPagamento {} / {}", utenteID, req);
-		LockReq lR = new LockReq();
-		
-		lR.setOper("cntrl");
-		lR.setStato(StatoCarello.IN_ELABORAZIONE);  // control carello status
-		carelloCli.setStatus(lR, utenteID);	
-		
+		statoCarello(utenteID, "cntrl");
 		ordineS.assignModalitaPagamento(utenteID, req);
 	}
 
 	@Override
 	public void annul(Integer utenteID) throws Exception {
-		log.debug("annul {}", utenteID);
-
-		LockReq lR = new LockReq();		
-		lR.setOper("cntrl");
-		lR.setStato(StatoCarello.IN_ELABORAZIONE);
-		carelloCli.setStatus(lR, utenteID);	
-		
+		statoCarello(utenteID, "cntrl");
 		ordineS.annul(utenteID);
-		
-		try {
-			lR.setOper("set");
-			lR.setStato(StatoCarello.ATTIVO);
-			carelloCli.setStatus(lR, utenteID);	
-		} catch (Exception e) {
-			log.debug("Compensation....{}", e.getMessage());
-			lR.setOper("set");
-			lR.setStato(StatoCarello.IN_ELABORAZIONE);
-			carelloCli.setStatus(lR, utenteID);	
-			throw new AcademyException(e.getMessage());
-		}
+		sbloccaCarello(utenteID, false);
 	}
 
 	@Override
 	public void confirm(Integer utenteID) throws Exception {
-		log.debug("annul {}", utenteID);
+		log.debug("confirm {}", utenteID);
+		statoCarello(utenteID, "cntrl");
+		ordineS.confirm(utenteID);
+		sbloccaCarello(utenteID, true);
+	}
 
-		LockReq lR = new LockReq();		
-		lR.setOper("cntrl");
-		lR.setStato(StatoCarello.IN_ELABORAZIONE);
-		carelloCli.setStatus(lR, utenteID);	
-		
-		ordineS.annul(utenteID);
+	private void statoCarello(Integer utenteID, String operazione) {
+		LockReq lock = new LockReq();
+		lock.setOper(operazione);
+		lock.setStato(StatoCarello.IN_ELABORAZIONE);
+		carelloCli.setStatus(lock, utenteID);
+	}
+
+	private void sbloccaCarello(Integer utenteID, boolean eliminaDettagli) {
+		LockReq lock = new LockReq();
+		lock.setStato(StatoCarello.ATTIVO);
+		lock.setDetailsDelete(eliminaDettagli);
 		try {
-			lR.setDetailsDelete(true);
-			lR.setStato(StatoCarello.ATTIVO);
-			carelloCli.unlock(lR, utenteID);	
-		} catch (Exception e) {
-			log.debug("Compensation....{}", e.getMessage());
-			lR.setOper("set");
-			lR.setStato(StatoCarello.IN_ELABORAZIONE);
-			carelloCli.setStatus(lR, utenteID);	
-			throw new AcademyException(e.getMessage());
+			carelloCli.unlock(lock, utenteID);
+		} catch (RuntimeException e) {
+			log.error("Sblocco carrello fallito per utente {}, eliminaDettagli={}, errore={}",
+					utenteID, eliminaDettagli, e.getClass().getSimpleName());
+			throw e;
 		}
 	}
 }

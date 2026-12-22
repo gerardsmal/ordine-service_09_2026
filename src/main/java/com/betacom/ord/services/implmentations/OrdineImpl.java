@@ -21,7 +21,6 @@ import com.betacom.ord.repositories.IModalitaPagamentoRepository;
 import com.betacom.ord.repositories.IOrdiniDetailsRepository;
 import com.betacom.ord.repositories.IOrdiniRepository;
 import com.betacom.ord.repositories.ISpedizioneRepository;
-import com.betacom.ord.rest.CarelloClient;
 import com.betacom.ord.services.interfaces.IOrdineServices;
 
 import jakarta.transaction.Transactional;
@@ -35,7 +34,6 @@ public class OrdineImpl implements IOrdineServices{
 
 	private final IOrdiniRepository ordineR;
 	private final IOrdiniDetailsRepository ordineDetailsR;
-	private final CarelloClient     carelloCli;
 	private final ISpedizioneRepository spedizionR; 
 	private final IModalitaPagamentoRepository modalitaR;
 	private final IContatoreRepository  contatoreR;
@@ -52,9 +50,10 @@ public class OrdineImpl implements IOrdineServices{
 
 	@Transactional
 	@Override
-	public void create(Integer utenteID, OrdiniReq req) throws Exception {
-		log.debug("create {}/ {}", utenteID, req);
-		CarelloDTO carello = carelloCli.list();
+	public void create(Integer utenteID, CarelloDTO carello) throws Exception {
+		if (carello.getCarelloDetaglio() == null || carello.getCarelloDetaglio().isEmpty()) {
+			throw new AcademyException("carello_empty_order");
+		}
 		
 		Ordini ordine = new Ordini();
 		ordine.setStatusPagamento(StatoPagamento.IN_CORSO);
@@ -139,9 +138,18 @@ public class OrdineImpl implements IOrdineServices{
 	@Transactional
 	@Override
 	public void confirm(Integer utenteID) throws Exception {
-		log.debug("annul {}", utenteID);
+		log.debug("confirm {}", utenteID);
 		Ordini ordine =  ordineR.findByUtenteIDAndStatusPagamento(utenteID, StatoPagamento.IN_CORSO)
 				.orElseThrow(() -> new AcademyException("ordini_ntfnd"));
+		if (ordine.getSpedizione() == null) {
+			throw new AcademyException("ordine_spedizione_required");
+		}
+		if (ordine.getModalitaPagamento() == null) {
+			throw new AcademyException("ordine_modalita_required");
+		}
+		if (ordine.getOrdiniDetails() == null || ordine.getOrdiniDetails().isEmpty()) {
+			throw new AcademyException("ordine_dettagli_required");
+		}
 		ordine.setDataInvio(LocalDate.now());
 		ordine.setStatusPagamento(StatoPagamento.CONFERMATO);
 		ordine.setNumeroOrdine("%d-%06d".formatted(LocalDate.now().getYear(), prossimoNumeroOrdine(LocalDate.now().getYear())));

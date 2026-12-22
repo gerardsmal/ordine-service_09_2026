@@ -1,5 +1,7 @@
 package com.betacom.ord.rest;
 
+import java.util.function.Supplier;
+
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -12,7 +14,6 @@ import org.springframework.web.client.RestClient;
 import com.betacom.ord.dto.input.LockReq;
 import com.betacom.ord.dto.output.CarelloDTO;
 import com.betacom.ord.dto.output.ResponseDTO;
-import com.betacom.ord.dto.output.UtenteDTO;
 import com.betacom.ord.exceptions.AcademyException;
 
 import lombok.extern.slf4j.Slf4j;
@@ -32,103 +33,48 @@ public class CarelloClient {
     }
 
     public ResponseDTO setStatus(LockReq req, Integer id) {
-        log.debug("setStatus : {}", id);
-        try {
-            ResponseEntity<ResponseDTO> response = restClient.patch()
-                .uri(uriBuilder -> uriBuilder
-                    .path("/rest/carello/user/setStatus")
-                    .queryParam("id", id)
-                    .build()
-                )
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(req)
-                .retrieve()
-                .toEntity(ResponseDTO.class);
-
-            if (response.getStatusCode().is2xxSuccessful()
-                    && response.getBody() != null) {
-                return response.getBody();
-            }
-            throw new AcademyException("carello_service_error");
-        } catch (HttpClientErrorException e) {
-        	log.debug(e.getMessage());
-        	ResponseDTO error = e.getResponseBodyAs(ResponseDTO.class);
-            if (error != null && error.getMsg() != null) {
-                throw new AcademyException(error.getMsg());
-            }
-            throw new AcademyException("veicolo_service_error");
-        } catch (HttpServerErrorException e) {
-            log.error("Errore veicolo-service", e);
-            throw new AcademyException("veicolo_service_error");
-
-        } catch (ResourceAccessException e) {
-            log.error("Veicolo-service non disponibile", e);
-            throw new AcademyException("veicolo_service_unavailable");
-        }
+        return patch("/rest/carello/user/setStatus", req, id);
     }
-    
+
     public ResponseDTO unlock(LockReq req, Integer id) {
-        log.debug("unlock: {}", id);
-        try {
-            ResponseEntity<ResponseDTO> response = restClient.patch()
-                .uri(uriBuilder -> uriBuilder
-                    .path("/rest/carello/user/unlock")
-                    .queryParam("id", id)
-                    .build()
-                )
+        return patch("/rest/carello/user/unlock", req, id);
+    }
+
+    private ResponseDTO patch(String path, LockReq req, Integer id) {
+        return execute(() -> restClient.patch()
+                .uri(builder -> builder.path(path).queryParam("id", id).build())
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(req)
                 .retrieve()
-                .toEntity(ResponseDTO.class);
-
-            if (response.getStatusCode().is2xxSuccessful()
-                    && response.getBody() != null) {
-                return response.getBody();
-            }
-            throw new AcademyException("carello_service_error");
-        } catch (HttpClientErrorException e) {
-        	log.debug(e.getMessage());
-        	ResponseDTO error = e.getResponseBodyAs(ResponseDTO.class);
-            if (error != null && error.getMsg() != null) {
-                throw new AcademyException(error.getMsg());
-            }
-            throw new AcademyException("veicolo_service_error");
-        } catch (HttpServerErrorException e) {
-            log.error("Errore veicolo-service", e);
-            throw new AcademyException("veicolo_service_error");
-
-        } catch (ResourceAccessException e) {
-            log.error("Veicolo-service non disponibile", e);
-            throw new AcademyException("veicolo_service_unavailable");
-        }
+                .toEntity(ResponseDTO.class));
     }
 
     public CarelloDTO list() {
-
-        try {
-            ResponseEntity<CarelloDTO> response = restClient.get()
-                .uri(uriBuilder -> uriBuilder
-                    .path("/rest/carello/user/list")
-                    .build()
-                )
+        return execute(() -> restClient.get()
+                .uri("/rest/carello/user/list")
                 .retrieve()
-                .toEntity(CarelloDTO.class);
-            if (response.getStatusCode().is2xxSuccessful()
-                    && response.getBody() != null) {
+                .toEntity(CarelloDTO.class));
+    }
+    /*
+    * examine respose object
+     */
+    private <T> T execute(Supplier<ResponseEntity<T>> request) {
+        try {
+            ResponseEntity<T> response = request.get();
+            if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
                 return response.getBody();
             }
             throw new AcademyException("carello_service_error");
-
         } catch (HttpClientErrorException e) {
-        	log.debug("error {}" , e.getMessage());
-        	
             ResponseDTO error = e.getResponseBodyAs(ResponseDTO.class);
-            if (error != null && error.getMsg() != null) {
-                throw new AcademyException(error.getMsg());
-            }
+            throw new AcademyException(error != null && error.getMsg() != null
+                    ? error.getMsg() : "carello_service_error");
+        } catch (HttpServerErrorException e) {
+            log.error("Errore carello-service HTTP {}", e.getStatusCode());
             throw new AcademyException("carello_service_error");
+        } catch (ResourceAccessException e) {
+            log.error("Carello-service non disponibile");
+            throw new AcademyException("carello_service_unavailable");
         }
-        
     }
-
 }
